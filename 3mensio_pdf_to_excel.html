@@ -1,0 +1,932 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>3mensio PDF to Excel Extractor</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: #0a0f1e; color: #e2e8f0;
+      min-height: 100vh; padding: 0 0 60px;
+    }
+
+    /* ── Header ── */
+    header {
+      background: linear-gradient(135deg, #0d1b3e 0%, #0a1628 100%);
+      border-bottom: 1px solid #1e3a5f;
+      padding: 28px 40px 24px;
+      display: flex; align-items: center; gap: 18px;
+    }
+    .header-icon {
+      width: 48px; height: 48px;
+      background: linear-gradient(135deg, #00c9b1, #0077ff);
+      border-radius: 12px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 22px; flex-shrink: 0;
+    }
+    header h1 {
+      font-size: 1.55rem; font-weight: 700;
+      background: linear-gradient(90deg, #ffffff, #7dd3fc);
+      -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+      line-height: 1.2;
+    }
+    header p { color: #94a3b8; font-size: 0.85rem; margin-top: 3px; }
+
+    /* ── Workflow strip ── */
+    .workflow {
+      background: #0d1b3e; border-bottom: 1px solid #1e3a5f;
+      padding: 14px 40px; display: flex; gap: 0; overflow-x: auto;
+    }
+    .step { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+    .step-num {
+      width: 26px; height: 26px; border-radius: 50%;
+      background: #1e3a5f; color: #7dd3fc;
+      font-size: 0.75rem; font-weight: 700;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .step-label { font-size: 0.8rem; color: #94a3b8; white-space: nowrap; }
+    .step-arrow { margin: 0 14px; color: #2d4a6e; font-size: 0.9rem; flex-shrink: 0; }
+
+    /* ── Main layout ── */
+    main { max-width: 1200px; margin: 36px auto; padding: 0 24px; }
+
+    /* ── Card ── */
+    .card {
+      background: #0d1b3e; border: 1px solid #1e3a5f;
+      border-radius: 16px; padding: 32px; margin-bottom: 24px;
+    }
+    .card-title {
+      font-size: 0.75rem; font-weight: 600; letter-spacing: 0.1em;
+      text-transform: uppercase; color: #00c9b1; margin-bottom: 20px;
+      display: flex; align-items: center; justify-content: space-between;
+    }
+
+    /* ── Upload area ── */
+    .upload-zone {
+      border: 2px dashed #1e3a5f; border-radius: 12px;
+      padding: 40px 24px; text-align: center; cursor: pointer;
+      transition: border-color 0.2s, background 0.2s; position: relative;
+    }
+    .upload-zone:hover, .upload-zone.drag-over {
+      border-color: #00c9b1; background: rgba(0,201,177,0.04);
+    }
+    .upload-zone input[type="file"] {
+      position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%;
+    }
+    .upload-icon { font-size: 2.8rem; margin-bottom: 12px; }
+    .upload-zone h3 { font-size: 1rem; font-weight: 600; color: #e2e8f0; margin-bottom: 6px; }
+    .upload-zone p { font-size: 0.82rem; color: #64748b; }
+    .upload-zone .hint { font-size: 0.75rem; color: #475569; margin-top: 8px; }
+
+    /* ── Buttons ── */
+    .btn-row { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 20px; }
+    .btn {
+      padding: 11px 28px; border-radius: 8px; font-size: 0.875rem;
+      font-weight: 600; cursor: pointer; border: none; transition: all 0.2s;
+      display: flex; align-items: center; gap: 8px;
+    }
+    .btn-primary { background: linear-gradient(135deg, #0077ff, #00c9b1); color: #fff; }
+    .btn-primary:hover:not(:disabled) { opacity: 0.88; transform: translateY(-1px); }
+    .btn-primary:disabled { opacity: 0.35; cursor: not-allowed; transform: none; }
+    .btn-secondary { background: transparent; border: 1.5px solid #1e3a5f; color: #94a3b8; }
+    .btn-secondary:hover:not(:disabled) { border-color: #00c9b1; color: #00c9b1; }
+    .btn-secondary:disabled { opacity: 0.3; cursor: not-allowed; }
+    .btn-warn { background: rgba(251,191,36,0.12); border: 1.5px solid rgba(251,191,36,0.4); color: #fbbf24; }
+    .btn-warn:hover:not(:disabled) { background: rgba(251,191,36,0.2); }
+
+    /* ── Status message ── */
+    #statusBox {
+      display: none; padding: 12px 18px; border-radius: 8px;
+      font-size: 0.85rem; font-weight: 500;
+      margin-top: 18px; align-items: center; gap: 10px;
+    }
+    #statusBox.info    { background:rgba(0,119,255,0.1);  border:1px solid rgba(0,119,255,0.3);  color:#7dd3fc;  display:flex; }
+    #statusBox.success { background:rgba(0,201,177,0.1);  border:1px solid rgba(0,201,177,0.3);  color:#00c9b1;  display:flex; }
+    #statusBox.error   { background:rgba(239,68,68,0.1);  border:1px solid rgba(239,68,68,0.3);  color:#f87171;  display:flex; }
+    #statusBox.warning { background:rgba(251,191,36,0.1); border:1px solid rgba(251,191,36,0.3); color:#fbbf24;  display:flex; }
+
+    /* ── File list items ── */
+    .file-item {
+      display: flex; align-items: center; gap: 10px;
+      background: rgba(0,201,177,0.06); border: 1px solid rgba(0,201,177,0.2);
+      border-radius: 8px; padding: 9px 14px; margin-bottom: 6px; font-size: 0.82rem;
+    }
+    .file-item.duplicate { border-color: rgba(251,191,36,0.5); background: rgba(251,191,36,0.06); }
+    .file-item .fi-name { flex: 1; color: #cbd5e1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .file-item .fi-status { font-size: 0.72rem; white-space: nowrap; padding: 2px 8px; border-radius: 99px; }
+    .fi-status.pending  { background: rgba(100,116,139,0.2); color: #94a3b8; }
+    .fi-status.done     { background: rgba(0,201,177,0.15);  color: #00c9b1; }
+    .fi-status.review   { background: rgba(251,191,36,0.15); color: #fbbf24; }
+    .fi-status.error    { background: rgba(239,68,68,0.15);  color: #f87171; }
+    .file-item .fi-del  { background: none; border: none; color: #475569; cursor: pointer; font-size: 0.9rem; padding: 0 2px; }
+    .file-item .fi-del:hover { color: #ef4444; }
+
+    /* ── Progress bar ── */
+    .progress-wrap {
+      display: none; margin-top: 16px;
+      height: 4px; background: #1e3a5f; border-radius: 99px; overflow: hidden;
+    }
+    .progress-wrap.visible { display: block; }
+    .progress-bar {
+      height: 100%; width: 0%;
+      background: linear-gradient(90deg, #0077ff, #00c9b1);
+      border-radius: 99px; transition: width 0.3s ease;
+    }
+
+    /* ── Processing log ── */
+    #logCard { display: none; }
+    #logBox {
+      background: #060d1e; border: 1px solid #1e3a5f; border-radius: 8px;
+      padding: 14px 16px; height: 160px; overflow-y: auto;
+      font-family: 'Consolas', monospace; font-size: 0.75rem; color: #64748b;
+    }
+    .log-ok   { color: #00c9b1; }
+    .log-warn { color: #fbbf24; }
+    .log-err  { color: #f87171; }
+    .log-info { color: #7dd3fc; }
+
+    /* ── Summary card ── */
+    #summaryCard { display: none; }
+    .summary-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 16px;
+    }
+    .summary-tile {
+      background: #0a1628; border: 1px solid #1e3a5f; border-radius: 10px;
+      padding: 18px 20px; text-align: center;
+    }
+    .summary-tile .s-num { font-size: 2rem; font-weight: 700; line-height: 1; }
+    .summary-tile .s-lbl { font-size: 0.72rem; color: #64748b; margin-top: 4px; text-transform: uppercase; letter-spacing: 0.06em; }
+    .s-total  { color: #7dd3fc; }
+    .s-ok     { color: #00c9b1; }
+    .s-review { color: #fbbf24; }
+    .s-rows   { color: #a78bfa; }
+
+    /* ── Checklist ── */
+    #checklistCard { display: none; }
+    .checklist-grid {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px;
+    }
+    .chk-item {
+      display: flex; align-items: center; gap: 8px;
+      font-size: 0.8rem; padding: 6px 10px;
+      border-radius: 6px; background: #0a1628;
+    }
+    .chk-item.ok   { color: #00c9b1; }
+    .chk-item.miss { color: #fbbf24; }
+    .chk-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+    .chk-item.ok   .chk-dot { background: #00c9b1; }
+    .chk-item.miss .chk-dot { background: #fbbf24; }
+
+    /* ── Preview table ── */
+    .table-wrapper { overflow-x: auto; border-radius: 10px; border: 1px solid #1e3a5f; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
+    thead th {
+      background: #0a1628; color: #7dd3fc; font-weight: 600; font-size: 0.7rem;
+      text-transform: uppercase; letter-spacing: 0.05em;
+      padding: 12px 10px; white-space: nowrap; border-bottom: 1px solid #1e3a5f;
+      position: sticky; top: 0; z-index: 1;
+    }
+    tbody td {
+      padding: 8px 10px; color: #cbd5e1;
+      border-bottom: 1px solid #122040;
+    }
+    tbody td:first-child { color: #475569; font-size: 0.72rem; text-align: center; width: 32px; }
+    tbody tr:last-child td { border-bottom: none; }
+    tbody tr:hover td { background: rgba(0,201,177,0.03); }
+    .empty-row td { text-align: center; color: #475569; padding: 28px; white-space: normal; }
+
+    /* ── Editable cells ── */
+    td[contenteditable="true"] {
+      outline: none; cursor: text;
+      min-width: 80px; max-width: 200px;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    td[contenteditable="true"]:focus {
+      background: rgba(0,119,255,0.1) !important;
+      outline: 1px solid #0077ff; border-radius: 4px;
+      white-space: normal; overflow: visible;
+    }
+    td.cell-na {
+      color: #fbbf24 !important; font-style: italic;
+    }
+    td.cell-na::after { content: ' ⚠'; font-size: 0.65rem; }
+
+    /* ── Warning banner ── */
+    #warnBanner {
+      display: none; padding: 12px 18px; border-radius: 8px; margin-bottom: 16px;
+      background: rgba(251,191,36,0.1); border: 1px solid rgba(251,191,36,0.3);
+      color: #fbbf24; font-size: 0.83rem; align-items: center; gap: 10px;
+    }
+    #warnBanner.visible { display: flex; }
+
+    /* ── Footer ── */
+    footer { text-align: center; color: #334155; font-size: 0.78rem; padding: 24px; margin-top: 8px; }
+    footer span { color: #475569; }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="header-icon">📊</div>
+  <div>
+    <h1>3mensio PDF to Excel Extractor</h1>
+    <p>Upload a 3mensio Structural Heart PDF report and generate a structured Excel row instantly.</p>
+  </div>
+</header>
+
+<div class="workflow">
+  <div class="step"><div class="step-num">1</div><div class="step-label">Upload PDFs</div></div>
+  <div class="step-arrow">›</div>
+  <div class="step"><div class="step-num">2</div><div class="step-label">Read PDF Text</div></div>
+  <div class="step-arrow">›</div>
+  <div class="step"><div class="step-num">3</div><div class="step-label">Extract 10 Fields</div></div>
+  <div class="step-arrow">›</div>
+  <div class="step"><div class="step-num">4</div><div class="step-label">Review &amp; Edit</div></div>
+  <div class="step-arrow">›</div>
+  <div class="step"><div class="step-num">5</div><div class="step-label">Download Excel</div></div>
+</div>
+
+<main>
+
+  <!-- Upload card -->
+  <div class="card">
+    <div class="card-title">Upload PDF Reports</div>
+    <div class="upload-zone" id="uploadZone">
+      <input type="file" id="pdfInput" accept=".pdf" multiple />
+      <div class="upload-icon">📄</div>
+      <h3>Drag &amp; drop one or more PDFs here, or click to choose</h3>
+      <p>3mensio Structural Heart Reports</p>
+      <p class="hint">Accepted format: .pdf only — multiple files supported</p>
+    </div>
+
+    <div id="fileList" style="display:none; margin-top:16px;">
+      <div style="font-size:0.75rem;color:#00c9b1;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;margin-bottom:10px;">
+        Selected Files <span id="fileCount" style="color:#7dd3fc;"></span>
+      </div>
+      <div id="fileItems"></div>
+    </div>
+
+    <div class="progress-wrap" id="progressWrap">
+      <div class="progress-bar" id="progressBar"></div>
+    </div>
+    <div id="progressLabel" style="font-size:0.75rem;color:#64748b;margin-top:6px;display:none;"></div>
+    <div id="statusBox"></div>
+
+    <div class="btn-row">
+      <button class="btn btn-primary"   id="generateBtn" disabled>⚡ Generate Excel</button>
+      <button class="btn btn-secondary" id="downloadBtn" disabled>⬇ Download Excel</button>
+      <button class="btn btn-secondary" id="clearBtn"    style="display:none;">🗑 Clear All</button>
+    </div>
+  </div>
+
+  <!-- Processing log -->
+  <div class="card" id="logCard">
+    <div class="card-title">Processing Log</div>
+    <div id="logBox"></div>
+  </div>
+
+  <!-- Summary card -->
+  <div class="card" id="summaryCard">
+    <div class="card-title">Extraction Summary</div>
+    <div class="summary-grid">
+      <div class="summary-tile"><div class="s-num s-total" id="sumTotal">0</div><div class="s-lbl">Total PDFs</div></div>
+      <div class="summary-tile"><div class="s-num s-ok"    id="sumOk">0</div><div class="s-lbl">Extracted OK</div></div>
+      <div class="summary-tile"><div class="s-num s-review" id="sumReview">0</div><div class="s-lbl">Needs Review</div></div>
+      <div class="summary-tile"><div class="s-num s-rows"  id="sumRows">0</div><div class="s-lbl">Excel Rows</div></div>
+    </div>
+  </div>
+
+  <!-- Checklist card (last file only when single / combined for all) -->
+  <div class="card" id="checklistCard">
+    <div class="card-title">Field Validation Checklist</div>
+    <div class="checklist-grid" id="checklistGrid"></div>
+  </div>
+
+  <!-- Preview card -->
+  <div class="card">
+    <div class="card-title">
+      <span>Extracted Data Preview <span style="color:#475569;font-weight:400;text-transform:none;letter-spacing:0;" id="rowCount"></span></span>
+      <span style="color:#475569;font-size:0.7rem;font-weight:400;text-transform:none;letter-spacing:0;">✏️ Click any cell to edit before downloading</span>
+    </div>
+
+    <div id="warnBanner">⚠️ <span id="warnText"></span></div>
+
+    <div class="table-wrapper">
+      <table id="previewTable">
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Created By</th>
+            <th>Patient Name</th>
+            <th>Physician</th>
+            <th>Hospital</th>
+            <th>City</th>
+            <th>Country</th>
+            <th>Valve Type</th>
+            <th>Creation Date</th>
+            <th>Status</th>
+            <th>PDF Name</th>
+            <th>Remarks</th>
+          </tr>
+        </thead>
+        <tbody id="previewBody">
+          <tr class="empty-row">
+            <td colspan="12">No data yet — upload PDFs and click Generate Excel.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+</main>
+
+<footer>
+  <span>Each PDF generates exactly one Excel row · Values are editable before download · Remarks auto-generated for missing fields</span>
+</footer>
+
+<script>
+  pdfjsLib.GlobalWorkerOptions.workerSrc =
+    'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+  let selectedFiles    = [];
+  let allExtractedRows = [];
+
+  const pdfInput     = document.getElementById('pdfInput');
+  const uploadZone   = document.getElementById('uploadZone');
+  const fileList     = document.getElementById('fileList');
+  const fileItems    = document.getElementById('fileItems');
+  const fileCount    = document.getElementById('fileCount');
+  const generateBtn  = document.getElementById('generateBtn');
+  const downloadBtn  = document.getElementById('downloadBtn');
+  const clearBtn     = document.getElementById('clearBtn');
+  const statusBox    = document.getElementById('statusBox');
+  const previewBody  = document.getElementById('previewBody');
+  const progressWrap = document.getElementById('progressWrap');
+  const progressBar  = document.getElementById('progressBar');
+  const progressLbl  = document.getElementById('progressLabel');
+  const rowCount     = document.getElementById('rowCount');
+  const logCard      = document.getElementById('logCard');
+  const logBox       = document.getElementById('logBox');
+  const summaryCard  = document.getElementById('summaryCard');
+  const checklistCard= document.getElementById('checklistCard');
+  const warnBanner   = document.getElementById('warnBanner');
+  const warnText     = document.getElementById('warnText');
+
+  const EXTRACT_FIELDS = [
+    'Creation Date','Created By','Physician','Hospital','City','Country',
+    'Patient Name','Valve Type'
+  ];
+  const ALL_HEADERS = [
+    'Created By','Patient Name','Physician','Hospital','City','Country',
+    'Valve Type','Creation Date','Status','PDF Name','Remarks'
+  ];
+
+  // ── Drag-and-drop ──────────────────────────────────────────────────────────
+  uploadZone.addEventListener('dragover', e => { e.preventDefault(); uploadZone.classList.add('drag-over'); });
+  uploadZone.addEventListener('dragleave', () => uploadZone.classList.remove('drag-over'));
+  uploadZone.addEventListener('drop', e => {
+    e.preventDefault(); uploadZone.classList.remove('drag-over');
+    addFiles(Array.from(e.dataTransfer.files));
+  });
+  pdfInput.addEventListener('change', () => {
+    if (pdfInput.files.length) addFiles(Array.from(pdfInput.files));
+    pdfInput.value = '';
+  });
+  clearBtn.addEventListener('click', resetAll);
+
+  // ── File queue management ──────────────────────────────────────────────────
+  function addFiles(files) {
+    let rejected = 0; let duplicates = [];
+    files.forEach(f => {
+      if (!f.name.toLowerCase().endsWith('.pdf')) { rejected++; return; }
+      if (selectedFiles.find(s => s.name === f.name)) {
+        duplicates.push(f.name); return;
+      }
+      selectedFiles.push(f);
+    });
+    const msgs = [];
+    if (rejected)    msgs.push(`${rejected} non-PDF file(s) skipped.`);
+    if (duplicates.length) msgs.push(`Duplicate detected: ${duplicates.join(', ')}`);
+    if (msgs.length) showStatus('warning', msgs.join(' '));
+    else hideStatus();
+    renderFileList();
+    generateBtn.disabled = selectedFiles.length === 0;
+    downloadBtn.disabled = true;
+    allExtractedRows = [];
+    resetPreview();
+  }
+
+  function removeFile(name) {
+    selectedFiles = selectedFiles.filter(f => f.name !== name);
+    allExtractedRows = [];
+    renderFileList();
+    generateBtn.disabled = selectedFiles.length === 0;
+    downloadBtn.disabled = true;
+    resetPreview();
+    if (selectedFiles.length === 0) hideStatus();
+  }
+
+  function renderFileList() {
+    if (!selectedFiles.length) {
+      fileList.style.display = 'none'; clearBtn.style.display = 'none'; return;
+    }
+    fileList.style.display = 'block'; clearBtn.style.display = 'inline-flex';
+    fileCount.textContent  = `(${selectedFiles.length} file${selectedFiles.length > 1 ? 's' : ''})`;
+    fileItems.innerHTML = selectedFiles.map(f => `
+      <div class="file-item" id="fi-${CSS.escape(f.name)}">
+        <span>📎</span>
+        <span class="fi-name" title="${f.name}">${f.name}</span>
+        <span class="fi-status pending" id="fis-${CSS.escape(f.name)}">Pending</span>
+        <button class="fi-del" onclick="removeFile('${f.name.replace(/\\/g,'\\\\').replace(/'/g,"\\'")}')">✕</button>
+      </div>`).join('');
+  }
+
+  function setFileStatus(name, state, label) {
+    const el = document.getElementById('fis-' + CSS.escape(name));
+    if (el) { el.className = 'fi-status ' + state; el.textContent = label; }
+  }
+
+  function resetAll() {
+    selectedFiles = []; allExtractedRows = [];
+    pdfInput.value = '';
+    fileList.style.display = 'none'; clearBtn.style.display = 'none';
+    generateBtn.disabled = true; downloadBtn.disabled = true;
+    resetPreview(); hideStatus();
+    progressWrap.classList.remove('visible');
+    progressLbl.style.display = 'none';
+    setProgress(0);
+    logCard.style.display = 'none';
+    summaryCard.style.display = 'none';
+    checklistCard.style.display = 'none';
+    warnBanner.classList.remove('visible');
+  }
+
+  // ── Logging ────────────────────────────────────────────────────────────────
+  function log(msg, type) {
+    const cls = { ok:'log-ok', warn:'log-warn', err:'log-err', info:'log-info' }[type] || '';
+    const line = document.createElement('div');
+    line.className = cls;
+    line.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
+    logBox.appendChild(line);
+    logBox.scrollTop = logBox.scrollHeight;
+  }
+  function clearLog() { logBox.innerHTML = ''; }
+
+  // ── Generate ───────────────────────────────────────────────────────────────
+  generateBtn.addEventListener('click', async () => {
+    if (!selectedFiles.length) return;
+    generateBtn.disabled = true; downloadBtn.disabled = true;
+    allExtractedRows = [];
+    resetPreview();
+    warnBanner.classList.remove('visible');
+    progressWrap.classList.add('visible');
+    progressLbl.style.display = 'block';
+    logCard.style.display = 'block';
+    clearLog();
+
+    let successCount = 0, reviewCount = 0, failCount = 0;
+
+    for (let i = 0; i < selectedFiles.length; i++) {
+      const file = selectedFiles[i];
+      setProgress(Math.round((i / selectedFiles.length) * 100));
+      progressLbl.textContent = `Processing ${i + 1} of ${selectedFiles.length}: ${file.name}`;
+      showStatus('info', `Reading PDF ${i + 1} of ${selectedFiles.length}: ${file.name}`);
+      setFileStatus(file.name, 'pending', 'Reading…');
+      log(`Reading PDF: ${file.name}`, 'info');
+
+      try {
+        const text = await extractPDFText(file, i, selectedFiles.length);
+        if (!text || text.trim().length === 0) {
+          log(`No text extracted from: ${file.name}`, 'err');
+          setFileStatus(file.name, 'error', 'No text'); failCount++; continue;
+        }
+        log(`PDF text extracted successfully`, 'ok');
+
+        const data = extractFields(text, file.name);
+        const remarks = buildRemarks(data);
+        data['Remarks'] = remarks;
+
+        const needsReview = EXTRACT_FIELDS.some(f => !data[f] || data[f] === 'NA');
+        if (needsReview) {
+          setFileStatus(file.name, 'review', 'Needs Review ⚠');
+          reviewCount++;
+          log(`Row created with missing fields — manual review recommended`, 'warn');
+        } else {
+          setFileStatus(file.name, 'done', 'Done ✓');
+          successCount++;
+          log(`Excel row created successfully`, 'ok');
+        }
+        allExtractedRows.push(data);
+        console.log(`[${file.name}] Extracted:`, data);
+      } catch (err) {
+        log(`Error processing ${file.name}: ${err.message}`, 'err');
+        setFileStatus(file.name, 'error', 'Error'); failCount++;
+        console.error(`[${file.name}]`, err);
+      }
+    }
+
+    setProgress(100);
+    progressLbl.textContent = '';
+
+    // Summary
+    document.getElementById('sumTotal').textContent  = selectedFiles.length;
+    document.getElementById('sumOk').textContent     = successCount;
+    document.getElementById('sumReview').textContent = reviewCount;
+    document.getElementById('sumRows').textContent   = allExtractedRows.length;
+    summaryCard.style.display = 'block';
+
+    renderPreview(allExtractedRows);
+    renderChecklist(allExtractedRows);
+
+    if (allExtractedRows.length > 0) {
+      downloadBtn.disabled = false;
+      if (reviewCount > 0 || failCount > 0) {
+        const msg = `${reviewCount} PDF(s) need manual review — check yellow cells. ${failCount > 0 ? failCount + ' failed.' : ''}`;
+        showStatus('warning', msg);
+        warnBanner.classList.add('visible');
+        warnText.textContent = 'Some fields show NA or are missing. Please review yellow-highlighted cells before downloading.';
+      } else {
+        showStatus('success', `${successCount} PDF(s) extracted successfully. Excel is ready for download.`);
+      }
+    } else {
+      showStatus('error', 'No data could be extracted. PDFs may be image-based or protected.');
+    }
+    generateBtn.disabled = false;
+  });
+
+  // ── Build auto remarks ─────────────────────────────────────────────────────
+  function buildRemarks(data) {
+    const missing = EXTRACT_FIELDS.filter(f => !data[f] || data[f] === 'NA');
+    if (missing.length === 0) return '';
+    return missing.map(f => `${f} missing`).join('; ');
+  }
+
+  // ── Download ───────────────────────────────────────────────────────────────
+  downloadBtn.addEventListener('click', () => {
+    if (!allExtractedRows.length) return;
+    try {
+      // Read current values from the editable table
+      const tableRows  = previewBody.querySelectorAll('tr:not(.empty-row)');
+      const liveRows   = [];
+      tableRows.forEach(tr => {
+        const cells = tr.querySelectorAll('td[contenteditable]');
+        const obj   = {};
+        ALL_HEADERS.forEach((h, idx) => { obj[h] = cells[idx] ? cells[idx].textContent.trim() : ''; });
+        liveRows.push(obj);
+      });
+
+      const dataRows = liveRows.map(d => ALL_HEADERS.map(h => d[h] !== undefined ? d[h] : ''));
+      console.log('=== EXCEL ROWS ===', dataRows);
+
+      const ws = XLSX.utils.aoa_to_sheet([ALL_HEADERS, ...dataRows]);
+
+      const range = XLSX.utils.decode_range(ws['!ref']);
+
+      const THIN_BORDER = {
+        top:    { style: 'thin', color: { rgb: '000000' } },
+        bottom: { style: 'thin', color: { rgb: '000000' } },
+        left:   { style: 'thin', color: { rgb: '000000' } },
+        right:  { style: 'thin', color: { rgb: '000000' } }
+      };
+
+      // Bold yellow header row + borders
+      for (let C = range.s.c; C <= range.e.c; C++) {
+        const addr = XLSX.utils.encode_cell({ r: 0, c: C });
+        if (!ws[addr]) continue;
+        ws[addr].s = {
+          font: { bold: true, color: { rgb: '000000' } },
+          fill: { patternType: 'solid', fgColor: { rgb: 'FFFF00' } },
+          alignment: { horizontal: 'center' },
+          border: THIN_BORDER
+        };
+      }
+
+      // Data rows — highlight NA/empty cells + borders on every cell
+      for (let R = 1; R <= range.e.r; R++) {
+        for (let C = range.s.c; C <= range.e.c; C++) {
+          const addr = XLSX.utils.encode_cell({ r: R, c: C });
+          if (!ws[addr]) {
+            // Empty cell — create it so it gets a border
+            ws[addr] = { v: '', t: 's' };
+          }
+          const isNA = ws[addr].v === 'NA' || ws[addr].v === '';
+          ws[addr].s = {
+            ...(isNA ? { fill: { patternType: 'solid', fgColor: { rgb: 'FFF3CD' } }, font: { color: { rgb: '856404' } } } : {}),
+            border: THIN_BORDER
+          };
+        }
+      }
+
+      // Auto column widths based on content
+      ws['!cols'] = ALL_HEADERS.map((h, ci) => {
+        let max = h.length;
+        for (let R = 1; R <= range.e.r; R++) {
+          const addr = XLSX.utils.encode_cell({ r: R, c: ci });
+          if (ws[addr] && ws[addr].v) max = Math.max(max, String(ws[addr].v).length);
+        }
+        return { wch: Math.min(max + 4, 40) };
+      });
+
+      // Freeze top row
+      ws['!freeze'] = { xSplit: 0, ySplit: 1, topLeftCell: 'A2', activePane: 'bottomLeft' };
+
+      // Autofilter on header row
+      ws['!autofilter'] = { ref: ws['!ref'] };
+
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Extracted Data');
+
+      // Date-stamped filename
+      const today = new Date();
+      const dd    = String(today.getDate()).padStart(2,'0');
+      const mm    = String(today.getMonth()+1).padStart(2,'0');
+      const yyyy  = today.getFullYear();
+      const fname = `3mensio_extracted_data_${dd}-${mm}-${yyyy}.xlsx`;
+
+      XLSX.writeFile(wb, fname);
+      showStatus('success', `Excel downloaded — ${dataRows.length} row(s) — ${fname}`);
+    } catch (err) {
+      showStatus('error', 'Excel generation failed: ' + err.message);
+    }
+  });
+
+  // ── PDF text extraction ────────────────────────────────────────────────────
+  async function extractPDFText(file, fileIndex, totalFiles) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = async e => {
+        try {
+          const typedArray = new Uint8Array(e.target.result);
+          const pdf = await pdfjsLib.getDocument({ data: typedArray }).promise;
+          let fullText = '';
+
+          for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+            const page    = await pdf.getPage(pageNum);
+            const content = await page.getTextContent();
+            const items   = content.items.filter(it => it.str && it.str.length > 0);
+
+            items.sort((a, b) => {
+              const dy = b.transform[5] - a.transform[5];
+              if (Math.abs(dy) > 5) return dy;
+              return a.transform[4] - b.transform[4];
+            });
+
+            const lineGroups = [];
+            let curGroup = [], curY = null;
+            for (const it of items) {
+              const y = it.transform[5];
+              if (curY === null || Math.abs(y - curY) > 5) {
+                if (curGroup.length) lineGroups.push(curGroup);
+                curGroup = [it]; curY = y;
+              } else { curGroup.push(it); }
+            }
+            if (curGroup.length) lineGroups.push(curGroup);
+
+            for (const grp of lineGroups) {
+              grp.sort((a, b) => a.transform[4] - b.transform[4]);
+              const lineText = buildLineText(grp);
+              if (lineText.trim()) fullText += lineText + '\n';
+            }
+
+            const fileBase  = (fileIndex || 0) / (totalFiles || 1) * 100;
+            const fileSlice = 100 / (totalFiles || 1);
+            setProgress(Math.round(fileBase + (pageNum / pdf.numPages) * fileSlice));
+          }
+
+          resolve(normalizeText(fullText));
+        } catch (err) { reject(err); }
+      };
+      reader.onerror = () => reject(new Error('File could not be read.'));
+      reader.readAsArrayBuffer(file);
+    });
+  }
+
+  function buildLineText(items) {
+    if (!items.length) return '';
+    let result = items[0].str;
+    for (let i = 1; i < items.length; i++) {
+      const prev = items[i - 1], curr = items[i];
+      const prevEndX = prev.transform[4] + (prev.width || 0);
+      const gap      = curr.transform[4] - prevEndX;
+      const fontSize = Math.abs(curr.transform[3]) || Math.abs(curr.transform[0]) || 8;
+      result += (gap > fontSize * 0.20 ? ' ' : '') + curr.str;
+    }
+    return result;
+  }
+
+  function normalizeText(text) {
+    return text
+      .replace(/[ \t]{2,}/g, ' ')
+      .replace(/:(?=[^\s\n])/g, ': ')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+  }
+
+  // ── Field extraction ───────────────────────────────────────────────────────
+  const STOP_LABELS = [
+    'Creation Date','Created By','Received Date','Reviewed Date',
+    'Physician','Hospital','City','Country',
+    'Name','Patient ID','Date of Birth','Year Of Birth','Year of Birth',
+    'Gender','Height','Weight','BMI','NYHA','EuroSCORE II','STS Score',
+    'Aortic Valve','Comments','Measurements','Phase','CT scan Date',
+    'Valve Type','Status','Page','Report Details','Patient Information',
+    'Aortic Annulus','LVOT','RCA Height','LCA Height','Perimeter'
+  ];
+
+  function makeStopRe() {
+    const parts = STOP_LABELS.map(l => l.replace(/[.*+?^${}()|[\]\\]/g,'\\$&') + '\\s*:');
+    return new RegExp('(' + parts.join('|') + '|\\n)', 'i');
+  }
+  const STOP_RE = makeStopRe();
+
+  function extractAfterLabel(text, labels) {
+    const arr = Array.isArray(labels) ? labels : [labels];
+    for (const label of arr) {
+      const re    = new RegExp(label.replace(/[.*+?^${}()|[\]\\]/g,'\\$&') + '\\s*:\\s*', 'i');
+      const match = re.exec(text);
+      if (!match) continue;
+      let rest = text.slice(match.index + match[0].length).replace(/^[\r\n]+/,'').trimStart();
+      const stop = STOP_RE.exec(rest);
+      const raw  = (stop ? rest.slice(0, stop.index) : rest.slice(0, 150)).trim();
+      if (raw.length > 0) return raw;
+    }
+    return 'NA';
+  }
+
+  function getSection(text, startKeyword, endKeywords) {
+    const startRe = new RegExp(startKeyword.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'), 'i');
+    const startM  = startRe.exec(text);
+    if (!startM) return '';
+    let section = text.slice(startM.index);
+    for (const ek of endKeywords) {
+      const endRe = new RegExp(ek.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'), 'i');
+      const endM  = endRe.exec(section.slice(1));
+      if (endM) {
+        const cut = section.slice(0, endM.index + 1 + endM[0].length);
+        if (cut.length < section.length) section = cut;
+      }
+    }
+    return section;
+  }
+
+  function extractPatientName(text) {
+    const section = getSection(text, 'Patient Information', ['Aortic Valve','Report Details']);
+    if (section) {
+      const val = extractAfterLabel(section, ['Name','Patient Name']);
+      if (val && val !== 'NA') return val;
+    }
+    return extractAfterLabel(text, ['Name','Patient Name']);
+  }
+
+  // Known valve type keywords to scan for in PDF filename as fallback
+  const VALVE_KEYWORDS = [
+    'Tricuspid VIV','Tricuspid VIR','Tricuspid TAV',
+    'Mitral VIV','Mitral MAC','Mitral TAV',
+    'MITRAL VIV','MITRAL MAC','MITRAL TAV',
+    'Native Pulmonic','Pulmonic VIV',
+    'Aortic VIV','Aortic TAV','Aortic MAC',
+    'TAVI','TAVR'
+  ];
+
+  function extractValveTypeFromFilename(fileName) {
+    const name = fileName || '';
+    // Try exact keyword match first (case-insensitive)
+    for (const kw of VALVE_KEYWORDS) {
+      if (name.toLowerCase().includes(kw.toLowerCase())) {
+        console.log('Valve Type from filename:', kw);
+        return kw;
+      }
+    }
+    // Fallback: scan underscore-separated segments for valve-related words
+    const segments = name.replace(/\.pdf$/i, '').split('_');
+    const valveRe = /\b(mitral|tricuspid|pulmonic|aortic|tavi|tavr|viv|mac|tav|vir)\b/i;
+    for (const seg of segments) {
+      const t = seg.trim();
+      if (valveRe.test(t)) {
+        console.log('Valve Type from filename segment:', t);
+        return t;
+      }
+    }
+    return 'NA';
+  }
+
+  function extractValveType(text, fileName) {
+    const avRe    = /Aortic\s+Valve/i;
+    const avMatch = avRe.exec(text);
+    if (!avMatch) {
+      console.log('Valve Type: Aortic Valve section not found — trying filename');
+      return extractValveTypeFromFilename(fileName);
+    }
+
+    const avText  = text.slice(avMatch.index);
+    const avBody  = avText.slice(avMatch[0].length);
+    const firstMatch = /Comments\s*:/i.exec(avBody);
+    if (!firstMatch) {
+      console.log('Valve Type: Comments not found — trying filename');
+      return extractValveTypeFromFilename(fileName);
+    }
+
+    const afterComments = avBody.slice(firstMatch.index + firstMatch[0].length).trimStart();
+    const lines = afterComments.split(/\n/);
+    for (const line of lines) {
+      const t = line.trim();
+      if (!t) continue;
+      if (/^[A-Z0-9\-]{1,12}$/.test(t) && !/\s/.test(t)) continue;
+      console.log('Valve Type Extracted from PDF:', t);
+      return t;
+    }
+    const stop = STOP_RE.exec(afterComments);
+    const raw  = (stop ? afterComments.slice(0, stop.index) : afterComments.slice(0, 150)).trim();
+    const result = raw || '';
+    if (!result || result === 'NA') {
+      console.log('Valve Type: PDF comment empty — trying filename');
+      return extractValveTypeFromFilename(fileName);
+    }
+    console.log('Valve Type Extracted from PDF:', result);
+    return result;
+  }
+
+  function extractFields(text, fileName) {
+    // Log section presence
+    if (/Report\s+Details/i.test(text))      log('Report Details found', 'ok');
+    if (/Patient\s+Information/i.test(text)) log('Patient Information found', 'ok');
+    if (/Aortic\s+Valve/i.test(text))        log('Aortic Valve section found', 'ok');
+
+    return {
+      'Creation Date': extractAfterLabel(text, ['Creation Date']),
+      'Created By':    extractAfterLabel(text, ['Created By']),
+      'Physician':     extractAfterLabel(text, ['Physician','Doctor Name','Dr. Name']),
+      'Hospital':      extractAfterLabel(text, ['Hospital']),
+      'City':          extractAfterLabel(text, ['City']),
+      'Country':       extractAfterLabel(text, ['Country']),
+      'Patient Name':  extractPatientName(text),
+      'Valve Type':    extractValveType(text, fileName),
+      'Status':        'NA',
+      'PDF Name':      fileName,
+    };
+  }
+
+  // ── Preview table (editable) ───────────────────────────────────────────────
+  function renderPreview(rows) {
+    if (!rows || rows.length === 0) { resetPreview(); return; }
+    rowCount.textContent = `(${rows.length} row${rows.length > 1 ? 's' : ''})`;
+
+    let hasWarning = false;
+    previewBody.innerHTML = rows.map((data, i) => {
+      const cells = ALL_HEADERS.map(h => {
+        const v   = data[h] !== undefined ? data[h] : '';
+        const isNA = (v === 'NA' || v === '') && h !== 'Status' && h !== 'Remarks';
+        if (isNA) hasWarning = true;
+        const cls = isNA ? ' class="cell-na"' : '';
+        const safe = v.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+        return `<td contenteditable="true"${cls} title="${safe}">${safe}</td>`;
+      }).join('');
+      return `<tr><td>${i + 1}</td>${cells}</tr>`;
+    }).join('');
+
+    if (hasWarning) {
+      warnBanner.classList.add('visible');
+      warnText.textContent = 'Some fields show NA or are missing. Yellow cells require manual review before downloading.';
+    }
+  }
+
+  function resetPreview() {
+    rowCount.textContent  = '';
+    previewBody.innerHTML =
+      '<tr class="empty-row"><td colspan="12">No data yet — upload PDFs and click Generate Excel.</td></tr>';
+    warnBanner.classList.remove('visible');
+  }
+
+  // ── Checklist ──────────────────────────────────────────────────────────────
+  function renderChecklist(rows) {
+    if (!rows.length) { checklistCard.style.display = 'none'; return; }
+    checklistCard.style.display = 'block';
+
+    // Aggregate: field is "ok" only if all rows have it
+    const grid = document.getElementById('checklistGrid');
+    const checkFields = [...EXTRACT_FIELDS, 'Status', 'PDF Name'];
+    grid.innerHTML = checkFields.map(f => {
+      const allOk = rows.every(r => r[f] && r[f] !== 'NA');
+      const cls   = allOk ? 'ok' : 'miss';
+      const icon  = allOk ? '✓' : '⚠';
+      return `<div class="chk-item ${cls}"><div class="chk-dot"></div><span>${icon} ${f} ${allOk ? 'extracted' : 'missing in some rows'}</span></div>`;
+    }).join('');
+  }
+
+  // ── UI helpers ─────────────────────────────────────────────────────────────
+  function showStatus(type, msg) {
+    statusBox.className = type;
+    const icons = { info:'ℹ️', success:'✅', error:'❌', warning:'⚠️' };
+    statusBox.innerHTML = `<span>${icons[type]||''}</span><span>${msg}</span>`;
+  }
+  function hideStatus() {
+    statusBox.className = ''; statusBox.innerHTML = ''; statusBox.style.display = 'none';
+  }
+  function setProgress(pct) { progressBar.style.width = pct + '%'; }
+</script>
+</body>
+</html>
